@@ -28,6 +28,7 @@ const rental = {
   startDate: "2026-10-20",
   endDate: "2026-10-22",
   pickup: "Test pickup",
+  address: "Building S1.02",
   note: '<img src=x onerror="alert(1)">',
   locale: "vi",
   status: "new",
@@ -85,6 +86,7 @@ it("loads a protected card list and renders customer notes only as safe text", a
     "/api/admin/rentals?q=&status=",
     expect.objectContaining({ credentials: "same-origin" }),
   );
+  expect(screen.getByText(/Building S1\.02/)).toBeInTheDocument();
   expect(screen.getByText("Evo Lite ivory")).toBeInTheDocument();
   expect(screen.getByText("20/10/2026 – 22/10/2026")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Call/ })).toHaveAttribute(

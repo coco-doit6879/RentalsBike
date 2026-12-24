@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 export type RentalStatus = "new" | "contacted" | "confirmed" | "cancelled";
 export interface RentalInput {
   name: string; email: string; phone: string; vehicleId: string; rentalPlan: string;
-  startDate: string; endDate: string; pickup: string; note?: string; locale: string;
+  startDate: string; endDate: string; pickup: string; address?: string; note?: string; locale: string;
 }
 export interface RentalRecord extends RentalInput { id: string; status: RentalStatus; createdAt: string }
 
@@ -34,15 +34,18 @@ export class RentalStore {
       if (!columns.some((column) => column.name === "rentalPlan")) {
         this.db.exec("ALTER TABLE rentals ADD COLUMN rentalPlan TEXT NOT NULL DEFAULT 'day' CHECK(rentalPlan IN ('day','week','month','quarter','half-year','year'))");
       }
+      if (!columns.some((column) => column.name === "address")) {
+        this.db.exec("ALTER TABLE rentals ADD COLUMN address TEXT NOT NULL DEFAULT ''");
+      }
       this.db.exec("COMMIT");
     } catch (error) { this.db.exec("ROLLBACK"); this.db.close(); throw error; }
   }
   createRental(input: RentalInput): { id: string; status: "new" } {
     const id = randomUUID();
-    this.db.prepare(`INSERT INTO rentals (id, name, email, phone, vehicleId, startDate, endDate, pickup, note, locale, status, createdAt, rentalPlan)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`)
+    this.db.prepare(`INSERT INTO rentals (id, name, email, phone, vehicleId, startDate, endDate, pickup, note, locale, status, createdAt, rentalPlan, address)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`)
       .run(id, input.name, input.email, input.phone, input.vehicleId, input.startDate, input.endDate,
-        input.pickup, input.note ?? "", input.locale, new Date().toISOString(), input.rentalPlan);
+        input.pickup, input.note ?? "", input.locale, new Date().toISOString(), input.rentalPlan, input.address ?? "");
     return { id, status: "new" };
   }
   listRentals(q = "", status = ""): RentalRecord[] {

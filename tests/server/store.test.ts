@@ -23,8 +23,9 @@ describe("SQLite rental storage", () => {
     try { expect(first.listRentals()[0]).toHaveProperty("rentalPlan", "day"); } finally { first.close(); }
     const second = new RentalStore(path);
     try {
-      const created = second.createRental({ ...input, rentalPlan: "half-year" });
+      const created = second.createRental({ ...input, rentalPlan: "half-year", address: "Building S1.02" });
       expect(second.listRentals().find((row) => row.id === created.id)).toHaveProperty("rentalPlan", "half-year");
+      expect(second.listRentals().find((row) => row.id === created.id)).toHaveProperty("address", "Building S1.02");
     } finally { second.close(); }
   });
   it("persists real submissions after closing and reopening without interpreting text", () => {

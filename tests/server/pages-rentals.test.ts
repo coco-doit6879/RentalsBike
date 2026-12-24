@@ -9,6 +9,7 @@ const enquiry = {
   vehicleId: "white",
   rentalPlan: "day",
   pickup: "hcm",
+  address: "Building S1.02",
   startDate: "2027-02-10",
   endDate: "2027-02-12",
 };
@@ -46,6 +47,8 @@ it.each([
     refId: result.id,
     name: enquiry.name,
     phone: enquiry.phone,
+    pickup: expect.stringContaining("Building S1.02, Vinhomes Grand Park"),
+    endDate: "2027-02-13", // From the 3-day plan, not the submitted date.
   });
 });
 
@@ -81,3 +84,11 @@ it("does not claim success when the sheet is unreachable, and logs no customer d
   expect(logged).not.toContain(enquiry.phone);
   expect(logged).not.toContain(webhook);
 });
+
+it.each([{ startDate: "2020-01-01" }, { rentalPlan: "unknown" }])(
+  "rejects %o before writing to the sheet",
+  async (override) => {
+    expect((await submit({ ...enquiry, ...override })).status).toBe(400);
+    expect(transport).not.toHaveBeenCalled();
+  },
+);

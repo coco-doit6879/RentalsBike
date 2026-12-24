@@ -22,6 +22,7 @@ type Rental = {
   startDate: string;
   endDate: string;
   pickup: string;
+  address?: string;
   note: string;
   locale: string;
   status: Status;
@@ -567,7 +568,10 @@ export function RentalAdmin() {
                     </div>
                     <div>
                       <dt>{t("Nhận xe tại", "Pickup")}</dt>
-                      <dd>{pickupLabel(rental.pickup)}</dd>
+                      <dd>
+                        {rental.address && <span>{rental.address}, </span>}
+                        {pickupLabel(rental.pickup)}
+                      </dd>
                     </div>
                   </dl>
                   {rental.note && (

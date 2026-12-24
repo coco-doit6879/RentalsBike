@@ -18,6 +18,7 @@ export function rentalSchema(now = new Date()) {
     startDate: date.refine((value) => value >= vietnamToday(now), "Start date must be today or later"),
     endDate: date,
     pickup: z.enum(["hcm", "hanoi", "danang"]),
+    address: z.string().trim().max(200).optional(),
     note: z.string().max(2000).optional(),
     locale: z.enum(["vi", "en"]),
     consent: z.literal(true),

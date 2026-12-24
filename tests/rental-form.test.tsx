@@ -2,6 +2,7 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { rentalSchema } from "@/lib/rental-validation";
+import { rentalToday } from "@/lib/rental-dates";
 
 import { RentalForm } from "@/components/rental-form";
 const language = vi.hoisted(() => ({ locale: "en" as "en" | "vi" }));
@@ -30,14 +31,15 @@ function fillForm() {
     target: { value: "+44 7700 900123" },
   });
   fireEvent.change(screen.getByLabelText("Rental package"), {target:{value:"day"}});
-  fireEvent.change(screen.getByLabelText("Pickup city"), {
+  fireEvent.change(screen.getByLabelText("Pickup area"), {
     target: { value: "hcm" },
   });
+  fireEvent.change(
+    screen.getByLabelText("Your address in Vinhomes Grand Park"),
+    { target: { value: "Building S1.02" } },
+  );
   fireEvent.change(screen.getByLabelText("Start date"), {
     target: { value: "2027-02-10" },
-  });
-  fireEvent.change(screen.getByLabelText("Return date"), {
-    target: { value: "2027-02-12" },
   });
   fireEvent.click(screen.getByRole("checkbox"));
 }
@@ -79,29 +81,36 @@ const input = {
   vehicleId: "pink",
   rentalPlan: "day",
   pickup: "hcm",
+  address: "Building S1.02",
   startDate: "2027-02-10",
-  endDate: "2027-02-12",
+  endDate: "2027-02-13",
   note: "",
   consent: true,
   website: "",
   locale: "en",
 };
-it("blocks reversed rental dates before sending and translates the date-order error", async () => {
+it("calculates the return date from the plan and start date", async () => {
+  render(<RentalForm />);
+  const returnDate = screen.getByLabelText("Return date");
+  expect(returnDate).toHaveTextContent("Calculated from your package");
+  fillForm();
+  expect(returnDate).toHaveTextContent("13 February 2027");
+  fireEvent.change(screen.getByLabelText("Rental package"), {
+    target: { value: "month" },
+  });
+  expect(returnDate).toHaveTextContent("10 March 2027");
+});
+it("does not accept a start date in the past", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
-  const view = render(<RentalForm />);
+  render(<RentalForm />);
   fillForm();
-  fireEvent.change(screen.getByLabelText("Return date"), {
-    target: { value: "2027-02-09" },
-  });
+  const start = screen.getByLabelText("Start date");
+  expect(start).toHaveAttribute("min", rentalToday());
+  fireEvent.change(start, { target: { value: "2020-01-01" } });
   fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
-  await screen.findByText("Return date must be after the start date.");
+  await screen.findByText("Start date must be today or later in Vietnam time.");
   expect(fetchMock).not.toHaveBeenCalled();
-  language.locale = "vi";
-  view.rerender(<RentalForm />);
-  expect(
-    screen.getByText("Ngày trả xe phải sau ngày bắt đầu."),
-  ).toBeInTheDocument();
 });
 it("renders Vietnamese labels and dynamically translates existing validation errors", async () => {
   const fetchMock = vi.fn();
@@ -147,6 +156,7 @@ it("keeps an enquiry editable after a transport failure and retries with a loadi
       .getAttribute("href")!,
   );
   expect(fallback).toContain("Alex Nguyen");
+  expect(fallback).toContain("Building S1.02");
   expect(fallback).not.toContain("Reference");
   fireEvent.click(retry);
   await waitFor(() =>
@@ -165,6 +175,7 @@ it("rejects malformed email, unknown choices, missing consent and oversized note
     { name: " " },
     { vehicleId: "unknown" },
     { pickup: "other" },
+    { address: " " },
     { consent: false },
     { note: "x".repeat(1001) },
   ])

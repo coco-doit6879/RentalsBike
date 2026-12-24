@@ -6,8 +6,9 @@ test('saves an actual enquiry with its selected rental plan',async({page})=>{
  await page.getByLabel('Full name',{exact:true}).fill('Integration Test Guest');
  await page.getByLabel('Email',{exact:true}).fill('integration@example.com');
  await page.getByLabel('Phone (with country code)',{exact:true}).fill('+44 7700 900123');
+ await page.getByLabel('Your address in Vinhomes Grand Park',{exact:true}).fill('Building S1.02');
  await page.getByLabel('Start date',{exact:true}).fill('2027-02-10');
- await page.getByLabel('Return date',{exact:true}).fill('2027-02-17');
+ await expect(page.locator('#rental-endDate')).toContainText('17 February 2027');
  await page.getByRole('checkbox').check();
  const result=page.waitForResponse(r=>r.url().endsWith('/api/rentals')&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Send enquiry'}).click();

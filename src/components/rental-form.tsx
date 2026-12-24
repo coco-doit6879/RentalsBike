@@ -3,7 +3,8 @@ import React from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { rentalToday, rentalSchema, type RentalInput } from "@/lib/rental-validation";
+import { rentalSchema, type RentalInput } from "@/lib/rental-validation";
+import { rentalEndDate, rentalToday } from "@/lib/rental-dates";
 import { vehicles } from "@/data/catalog";
 import { fleet } from "@/data/fleet";
 import { rentalPlans, formatRentalPrice } from "@/data/rental-pricing";
@@ -19,6 +20,7 @@ export function RentalForm() {
     handleSubmit,
     setValue,
     getValues,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<RentalInput>({
     resolver: zodResolver(rentalSchema),
@@ -28,6 +30,7 @@ export function RentalForm() {
       phone: "",
       vehicleId: "",
       pickup: "hcm",
+      address: "",
       rentalPlan: undefined,
       startDate: "",
       endDate: "",
@@ -37,6 +40,14 @@ export function RentalForm() {
       website: "",
     },
   });
+  const [plan, startDate] = watch(["rentalPlan", "startDate"]);
+  const endDate = rentalEndDate(plan, startDate);
+  React.useEffect(() => {
+    setValue("endDate", endDate);
+  }, [endDate, setValue]);
+  // Set after mount: the page is prerendered, so "today" is not known at build time.
+  const [minDate, setMinDate] = React.useState<string>();
+  React.useEffect(() => setMinDate(rentalToday()), []);
   React.useEffect(() => {
     setValue("locale", locale);
   }, [locale, setValue]);
@@ -72,6 +83,11 @@ export function RentalForm() {
         return t("Chọn gói thuê.", "Choose a rental package.");
       case "pickup":
         return t("Chọn thành phố nhận xe.", "Choose a pickup city.");
+      case "address":
+        return t(
+          "Nhập tòa nhà hoặc địa chỉ nhận xe (tối đa 200 ký tự).",
+          "Enter your building or address (up to 200 characters).",
+        );
       case "date":
         return t("Chọn ngày hợp lệ.", "Choose a valid date.");
       case "pastDate":
@@ -170,7 +186,7 @@ export function RentalForm() {
             submittedValues.email ? `• Email: ${submittedValues.email}` : "",
             `• Mẫu xe: ${vehicleName}`,
             `• Gói thuê: ${planText}`,
-            `• Điểm nhận xe: ${cityText}`,
+            `• Điểm nhận xe: ${submittedValues.address}, ${cityText}`,
             `• Thời gian: ${submittedValues.startDate} đến ${submittedValues.endDate}`,
             submittedValues.note ? `• Ghi chú: ${submittedValues.note}` : "",
           ]
@@ -185,7 +201,7 @@ export function RentalForm() {
             submittedValues.email ? `• Email: ${submittedValues.email}` : "",
             `• Scooter: ${vehicleName}`,
             `• Package: ${planText}`,
-            `• Pickup city: ${cityText}`,
+            `• Pickup: ${submittedValues.address}, ${cityText}`,
             `• Dates: ${submittedValues.startDate} to ${submittedValues.endDate}`,
             submittedValues.note ? `• Note: ${submittedValues.note}` : "",
           ]
@@ -331,7 +347,7 @@ export function RentalForm() {
           {fieldError("rentalPlan")}
         </label>
         <label htmlFor="rental-pickup">
-          {t("Điểm nhận xe", "Pickup city")}
+          {t("Khu vực nhận xe", "Pickup area")}
           <select {...fieldProps("pickup")} {...register("pickup")} required>
             <option value="hcm">
               {t(
@@ -342,25 +358,55 @@ export function RentalForm() {
           </select>
           {fieldError("pickup")}
         </label>
+        <label htmlFor="rental-address" className="rental-address">
+          {t(
+            "Địa chỉ cụ thể trong Vinhomes Grand Park",
+            "Your address in Vinhomes Grand Park",
+          )}
+          <input
+            {...fieldProps("address")}
+            {...register("address")}
+            autoComplete="off"
+            maxLength={200}
+            placeholder={t(
+              "Ví dụ: Tòa S1.02, sảnh chính",
+              "For example: Building S1.02, main lobby",
+            )}
+            required
+          />
+          {fieldError("address")}
+        </label>
         <label htmlFor="rental-startDate">
-          {t("Ngày bắt đầu", "Start date")}
+          {t("Ngày nhận xe", "Start date")}
           <input
             {...fieldProps("startDate")}
             {...register("startDate")}
             type="date"
+            min={minDate}
             required
           />
           {fieldError("startDate")}
         </label>
         <label htmlFor="rental-endDate">
           {t("Ngày trả xe", "Return date")}
-          <input
-            {...fieldProps("endDate")}
-            {...register("endDate")}
-            type="date"
-            required
-          />
-          {fieldError("endDate")}
+          <output
+            id="rental-endDate"
+            htmlFor="rental-rentalPlan rental-startDate"
+            className="rental-return-date"
+          >
+            {endDate
+              ? new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-GB", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                  timeZone: "UTC",
+                }).format(new Date(`${endDate}T00:00:00Z`))
+              : t(
+                  "Tự tính khi chọn gói và ngày nhận",
+                  "Calculated from your package and start date",
+                )}
+          </output>
         </label>
         <label htmlFor="rental-note">
           {t(

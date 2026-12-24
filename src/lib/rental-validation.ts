@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { vehicles } from "@/data/catalog";
 import { fleet } from "@/data/fleet";
+import { rentalToday } from "@/lib/rental-dates";
 
 // Error keys stay language-neutral so existing errors update immediately on locale changes.
 const date = z
@@ -12,7 +13,6 @@ const date = z
       new Date(value).toISOString().slice(0, 10) === value,
     "date",
   );
-export function rentalToday(){return new Date(Date.now()+7*60*60*1000).toISOString().slice(0,10);}
 export const rentalSchema = z
   .object({
     name: z.string().trim().min(2, "name").max(100, "name"),
@@ -37,6 +37,7 @@ export const rentalSchema = z
       { error: "rentalPlan" },
     ),
     pickup: z.enum(["hcm", "hanoi", "danang"], { error: "pickup" }),
+    address: z.string().trim().min(2, "address").max(200, "address"),
     startDate: date.refine(value=>value>=rentalToday(),"pastDate"),
     endDate: date,
     note: z.string().max(1000, "note").optional(),

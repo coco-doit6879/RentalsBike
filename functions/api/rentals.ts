@@ -3,6 +3,8 @@
 // and saves them to Google Sheets through GOOGLE_SHEET_WEBHOOK (docs/GOOGLE-SHEET.md).
 // The sheet is the only storage here, so 201 is returned only once it accepted the row.
 
+import { rentalEndDate, rentalToday } from "../../src/lib/rental-dates";
+
 interface Env {
   GOOGLE_SHEET_WEBHOOK?: string;
 }
@@ -88,7 +90,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const rentalPlan = String(raw.rentalPlan || "");
     const pickup = String(raw.pickup || "");
     const startDate = String(raw.startDate || "");
-    const endDate = String(raw.endDate || "");
+    // Always derived from the plan; a submitted return date is ignored.
+    const endDate = rentalEndDate(rentalPlan, startDate);
+    const address = String(raw.address || "").trim().slice(0, 200);
     const note = String(raw.note || "").trim();
     const honeypot = String(raw.website || "");
 
@@ -97,9 +101,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return Response.json({ error: "Spam detected." }, { status: 400 });
     }
 
-    if (!name || !phone || !startDate || !endDate) {
+    if (!name || !phone || !endDate || startDate < rentalToday()) {
       return Response.json(
-        { error: "Vui lòng điền đầy đủ các thông tin bắt buộc." },
+        { error: "Vui lòng kiểm tra lại thông tin và ngày nhận xe." },
         { status: 400 },
       );
     }
@@ -107,7 +111,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const refId =
       "REQ-" + Math.random().toString(36).substring(2, 8).toUpperCase();
     const planText = planLabels[rentalPlan] || rentalPlan;
-    const pickupText = pickupLabels[pickup] || pickup;
+    // Kept in the pickup column so existing sheet scripts need no change.
+    const pickupText = [address, pickupLabels[pickup] || pickup]
+      .filter(Boolean)
+      .join(", ");
     const vehicleText = vehicleLabels[vehicleId] || vehicleId;
 
     if (!context.env.GOOGLE_SHEET_WEBHOOK)

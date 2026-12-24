@@ -947,3 +947,5 @@ form input[type="checkbox"] {
 
 .rental-not-saved { padding: 18px 20px; margin-block: 20px; border-left: 4px solid #922d27; background: #fbefee; font-size: 16px; line-height: 1.6; }
 .rental-not-saved .btn { margin-top: 14px; font-size: 15px; background: #fff; }
+.rental-return-date { display: flex; align-items: center; min-height: 49px; padding: 12px 14px; border: 1px solid var(--line); background: var(--soft); font-size: 16px; }
+.form-fields > .rental-address { grid-column: 1 / -1; }
