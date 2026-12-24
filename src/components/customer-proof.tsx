@@ -1,24 +1,44 @@
 "use client";
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { customerPhotos } from "@/data/customer-photos";
 import { useLanguage } from "./language";
 import { Arrow } from "./primitives";
 
 export function CustomerProof() {
   const { t } = useLanguage();
+  const [featured, ...photos] = customerPhotos;
+  const strip = useRef<HTMLUListElement>(null);
+  const [edge, setEdge] = useState({ start: true, end: true });
+  function updateEdge() {
+    const el = strip.current;
+    if (!el) return;
+    const start = el.scrollLeft <= 2;
+    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2;
+    setEdge((now) =>
+      now.start === start && now.end === end ? now : { start, end },
+    );
+  }
+  function move(direction: 1 | -1) {
+    const el = strip.current;
+    el?.scrollBy({ left: direction * el.clientWidth * 0.7 });
+  }
+  useEffect(() => {
+    updateEdge();
+    window.addEventListener("resize", updateEdge);
+    return () => window.removeEventListener("resize", updateEdge);
+  }, []);
   return (
     <section className="customer-proof" aria-labelledby="customer-proof-title">
       <div className="container customer-proof-grid">
         <div className="customer-proof-portrait">
           <Image
-            src="/media/customers/renter-white-portrait.webp"
-            alt={t(
-              "Khách thuê đội mũ bảo hiểm, mỉm cười trên chiếc VinFast màu trắng",
-              "A renter in a helmet smiling on a white VinFast scooter",
-            )}
-            width={738}
-            height={1313}
+            src={featured.src}
+            alt={t(featured.vi, featured.en)}
+            width={featured.width}
+            height={featured.height}
             sizes="(max-width: 900px) 100vw, 40vw"
           />
         </div>
@@ -26,13 +46,13 @@ export function CustomerProof() {
           <h2 className="section-title" id="customer-proof-title">
             {t(
               "Khách đã lên xe.\nGiờ đến lượt bạn.",
-              "Our renter is on board.\nYour turn next.",
+              "Our renters are on board.\nYour turn next.",
             )}
           </h2>
           <p>
             {t(
-              "Ảnh thật của khách thuê xe tại MS TAM, trên chiếc VinFast màu trắng.",
-              "Real photos of an MS TAM customer on a white VinFast rental scooter.",
+              "Ảnh thật của khách thuê xe tại MS TAM.",
+              "Real photos of MS TAM rental customers.",
             )}
           </p>
           <Link className="btn btn-light" href="/rent">
@@ -40,17 +60,45 @@ export function CustomerProof() {
             <Arrow />
           </Link>
         </div>
-        <div className="customer-proof-street">
-          <Image
-            src="/media/customers/renter-white-street.webp"
-            alt={t(
-              "Khách thuê ngồi trên chiếc VinFast màu trắng bên đường phố rợp cây",
-              "The renter seated on the white VinFast scooter beside a tree-lined street",
-            )}
-            width={1920}
-            height={1080}
-            sizes="(max-width: 900px) 100vw, 60vw"
-          />
+        <div className="customer-proof-strip">
+          {!(edge.start && edge.end) && (
+            <div className="customer-proof-arrows">
+              <button
+                type="button"
+                aria-label={t("Ảnh trước", "Previous photos")}
+                disabled={edge.start}
+                onClick={() => move(-1)}
+              >
+                <ChevronLeft size={22} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={t("Ảnh tiếp theo", "Next photos")}
+                disabled={edge.end}
+                onClick={() => move(1)}
+              >
+                <ChevronRight size={22} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <ul
+            ref={strip}
+            tabIndex={0}
+            aria-label={t("Ảnh khách thuê xe", "Customer photos")}
+            onScroll={updateEdge}
+          >
+            {photos.map((photo) => (
+              <li key={photo.src}>
+                <Image
+                  src={photo.src}
+                  alt={t(photo.vi, photo.en)}
+                  width={photo.width}
+                  height={photo.height}
+                  sizes="(max-width: 900px) 85vw, 50vw"
+                />
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>
