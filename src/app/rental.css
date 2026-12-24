@@ -695,7 +695,7 @@ form input[type="checkbox"] {
 }
 .btn-whatsapp {
   background: #25D366 !important;
-  color: #ffffff !important;
+  color: #062b16 !important;
   border: 1px solid #22bf5b !important;
   display: inline-flex;
   align-items: center;
@@ -944,3 +944,6 @@ form input[type="checkbox"] {
 
 
 
+
+.rental-not-saved { padding: 18px 20px; margin-block: 20px; border-left: 4px solid #922d27; background: #fbefee; font-size: 16px; line-height: 1.6; }
+.rental-not-saved .btn { margin-top: 14px; font-size: 15px; background: #fff; }

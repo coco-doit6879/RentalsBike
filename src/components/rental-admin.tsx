@@ -1,7 +1,14 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/language";
-import { rentalPlans, type RentalPlanId } from "@/data/rental-pricing";
+import { Mail, MessageCircle, Phone } from "lucide-react";
+import {
+  formatRentalPrice,
+  rentalPlans,
+  type RentalPlanId,
+} from "@/data/rental-pricing";
+import { fleet } from "@/data/fleet";
+import { pickupLocations } from "@/data/rental-content";
 
 const statuses = ["new", "contacted", "confirmed", "cancelled"] as const;
 type Status = (typeof statuses)[number];
@@ -22,11 +29,60 @@ type Rental = {
 };
 type Auth = "checking" | "guest" | "authenticated";
 type ErrorKey = "login" | "session" | "setup" | "expired" | "logout" | null;
+// Matches the LIMIT in RentalStore.listRentals.
+const LIST_LIMIT = 200;
+// Vehicles and cities that older requests may still reference.
+const formerVehicles: Record<string, { vi: string; en: string }> = {
+  ivory: { vi: "Evo Lite trắng ngà", en: "Evo Lite ivory" },
+  graphite: { vi: "Evo Lite xám than chì", en: "Evo Lite graphite" },
+  blue: { vi: "Evo Lite xanh năng động", en: "Evo Lite blue" },
+};
+const formerPickups: Record<string, { vi: string; en: string }> = {
+  hanoi: { vi: "Hà Nội", en: "Hanoi" },
+  danang: { vi: "Đà Nẵng", en: "Da Nang" },
+};
+function vehicleInfo(
+  id: string,
+): { vi: string; en: string; hex?: string } | undefined {
+  const item = fleet.find((vehicle) => vehicle.id === id);
+  return item
+    ? {
+        vi: `${item.name} ${item.colorVi.toLowerCase()}`,
+        en: `${item.name} ${item.colorEn.toLowerCase()}`,
+        hex: item.hex,
+      }
+    : formerVehicles[id];
+}
+/** Local Vietnamese numbers (0…) need the country code for wa.me. */
+function whatsappNumber(phone: string) {
+  const digits = phone.replace(/\D/g, "");
+  if (phone.trim().startsWith("+")) return digits;
+  if (digits.startsWith("00")) return digits.slice(2);
+  return digits.startsWith("0") ? `84${digits.slice(1)}` : digits;
+}
+function formatDay(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+}
+function formatSubmitted(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date);
+}
 export function RentalAdmin() {
-  const { t } = useLanguage();
-  function planLabel(planId: RentalPlanId | undefined) {
-    const plan = rentalPlans.find((item) => item.id === planId);
-    return plan ? t(plan.vi, plan.en) : t("Chưa cung cấp", "Not provided");
+  const { t, locale } = useLanguage();
+  function pickupLabel(id: string) {
+    const place =
+      pickupLocations.find((item) => item.id === id) ?? formerPickups[id];
+    return place ? t(place.vi, place.en) : id;
   }
   const [auth, setAuth] = useState<Auth>("checking");
   const [password, setPassword] = useState("");
@@ -35,30 +91,35 @@ export function RentalAdmin() {
   const [rentals, setRentals] = useState<Rental[]>([]);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, Status>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [saveResult, setSaveResult] = useState<{
     id: string;
     ok: boolean;
+    name: string;
+    from: Status;
+    to: Status;
   } | null>(null);
   const generation = useRef(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Status | "">("");
-  const [applied, setApplied] = useState({
-    query: "",
-    filter: "",
-    revision: 0,
-  });
+  const [showPassword, setShowPassword] = useState(false);
+  const [applied, setApplied] = useState({ query: "", revision: 0 });
+  const visible = rentals.filter((item) => !filter || item.status === filter);
+  function reload(nextQuery: string) {
+    setApplied((current) => ({
+      query: nextQuery,
+      revision: current.revision + 1,
+    }));
+  }
   function clearPrivateData() {
     generation.current += 1;
     setRentals([]);
-    setDrafts({});
     setSaveResult(null);
     setSavingId(null);
     setPassword("");
     setQuery("");
     setFilter("");
-    setApplied({ query: "", filter: "", revision: 0 });
+    setApplied({ query: "", revision: 0 });
     setLoading(false);
     setListError(false);
     setAuth("guest");
@@ -83,8 +144,13 @@ export function RentalAdmin() {
       setBusy(false);
     }
   }
-  async function saveStatus(rental: Rental) {
-    const status = drafts[rental.id] ?? rental.status;
+  async function saveStatus(rental: Rental, status: Status) {
+    const change = {
+      id: rental.id,
+      name: rental.name,
+      from: rental.status,
+      to: status,
+    };
     const currentGeneration = generation.current;
     setSavingId(rental.id);
     setSaveResult(null);
@@ -114,10 +180,10 @@ export function RentalAdmin() {
           item.id === rental.id ? { ...item, status } : item,
         ),
       );
-      setSaveResult({ id: rental.id, ok: true });
+      setSaveResult({ ...change, ok: true });
     } catch {
       if (currentGeneration === generation.current)
-        setSaveResult({ id: rental.id, ok: false });
+        setSaveResult({ ...change, ok: false });
     } finally {
       if (currentGeneration === generation.current) setSavingId(null);
     }
@@ -137,12 +203,9 @@ export function RentalAdmin() {
     setLoading(true);
     setListError(false);
     setRentals([]);
-    setDrafts({});
     setSaveResult(null);
-    const params = new URLSearchParams({
-      q: applied.query,
-      status: applied.filter,
-    });
+    // Status tabs filter locally so every tab can show its count.
+    const params = new URLSearchParams({ q: applied.query, status: "" });
     void fetch(`/api/admin/rentals?${params}`, { credentials: "same-origin" })
       .then(async (res) => {
         if (!isCurrent()) return;
@@ -204,6 +267,7 @@ export function RentalAdmin() {
     setError(null);
     const submitted = password;
     setPassword("");
+    setShowPassword(false);
     try {
       const res = await fetch("/api/admin/login", {
         method: "POST",
@@ -252,16 +316,16 @@ export function RentalAdmin() {
                 "Unable to sign in. Check your password and try again.",
               );
   return (
-    <section aria-labelledby="admin-title">
+    <section className="adm" aria-labelledby="admin-title">
       <h1 id="admin-title">
-        {t("Quản lý yêu cầu thuê xe", "Rental administration")}
+        {t("Đơn thuê xe", "Rental requests")}
       </h1>
       {auth === "checking" ? (
         <p role="status">
           {t("Đang kiểm tra phiên đăng nhập…", "Checking your session…")}
         </p>
       ) : auth === "guest" ? (
-        <form onSubmit={login} className="admin-card">
+        <form onSubmit={login} className="admin-card adm-login">
           <h2>{t("Đăng nhập quản trị", "Admin sign in")}</h2>
           {error && (
             <p role="alert" className="error">
@@ -281,13 +345,21 @@ export function RentalAdmin() {
           <label className="field">
             {t("Mật khẩu quản trị", "Admin password")}
             <input
-              type="password"
+              type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               disabled={busy}
             />
+          </label>
+          <label className="adm-show-password">
+            <input
+              type="checkbox"
+              checked={showPassword}
+              onChange={(event) => setShowPassword(event.target.checked)}
+            />
+            {t("Hiện mật khẩu", "Show password")}
           </label>
           <button className="btn btn-primary" type="submit" disabled={busy}>
             {busy
@@ -297,226 +369,283 @@ export function RentalAdmin() {
         </form>
       ) : (
         <>
-          <div className="admin-toolbar">
+          <div className="adm-bar">
             <form
+              role="search"
               onSubmit={(event) => {
                 event.preventDefault();
-                setApplied((current) => ({
-                  query: query.trim(),
-                  filter,
-                  revision: current.revision + 1,
-                }));
+                reload(query.trim());
               }}
             >
-              <label className="field">
-                {t("Tìm kiếm yêu cầu", "Search requests")}
+              <label htmlFor="adm-search">
+                {t("Tìm khách hàng", "Find a customer")}
+              </label>
+              <div className="adm-search-row">
                 <input
+                  id="adm-search"
                   type="search"
+                  maxLength={200}
+                  placeholder={t(
+                    "Tên, số điện thoại hoặc email",
+                    "Name, phone or email",
+                  )}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
-              </label>
-              <label className="field">
-                {t("Lọc theo trạng thái", "Filter by status")}
-                <select
-                  value={filter}
-                  onChange={(event) =>
-                    setFilter(event.target.value as Status | "")
-                  }
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={loading || savingId !== null}
                 >
-                  <option value="">
-                    {t("Tất cả trạng thái", "All statuses")}
-                  </option>
-                  {statuses.map((status) => (
-                    <option key={status} value={status}>
-                      {statusLabel(status)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="btn btn-primary"
-                type="submit"
-                disabled={loading || savingId !== null}
-              >
-                {t("Tìm kiếm", "Search")}
-              </button>
-            </form>
-            <button className="btn btn-outline" onClick={() => void logout()}>
-              {t("Đăng xuất", "Sign out")}
-            </button>
-          </div>
-          <p className="notice">
-            {t(
-              "Số lượng chỉ phản ánh kết quả trả về mới nhất, không phải tất cả yêu cầu đã lưu.",
-              "Counts reflect only the latest returned results, not all stored requests.",
-            )}
-          </p>
-          <dl className="admin-stats">
-            <div>
-              <dt>{t("Kết quả hiện tại", "Current results")}</dt>
-              <dd>{rentals.length}</dd>
-            </div>
-            {statuses.map((status) => (
-              <div key={status}>
-                <dt>{statusLabel(status)}</dt>
-                <dd>
-                  {rentals.filter((rental) => rental.status === status).length}
-                </dd>
+                  {t("Tìm", "Search")}
+                </button>
               </div>
+            </form>
+            <div className="adm-bar-actions">
+              <button
+                className="btn btn-outline"
+                disabled={loading || savingId !== null}
+                onClick={() => reload(applied.query)}
+              >
+                {t("Tải đơn mới", "Refresh")}
+              </button>
+              <button className="btn btn-outline" onClick={() => void logout()}>
+                {t("Đăng xuất", "Sign out")}
+              </button>
+            </div>
+          </div>
+          {applied.query && (
+            <p className="adm-applied">
+              {t(
+                `Kết quả tìm “${applied.query}”`,
+                `Results for “${applied.query}”`,
+              )}
+              <button
+                disabled={loading || savingId !== null}
+                onClick={() => {
+                  setQuery("");
+                  reload("");
+                }}
+              >
+                {t("Xem lại tất cả đơn", "Show all requests")}
+              </button>
+            </p>
+          )}
+          <div
+            className="adm-tabs"
+            role="group"
+            aria-label={t("Lọc theo trạng thái", "Filter by status")}
+          >
+            {(["", ...statuses] as const).map((status) => (
+              <button
+                key={status || "all"}
+                aria-pressed={filter === status}
+                onClick={() => setFilter(status)}
+              >
+                {status ? statusLabel(status) : t("Tất cả", "All")}{" "}
+                <b>
+                  {status
+                    ? rentals.filter((item) => item.status === status).length
+                    : rentals.length}
+                </b>
+              </button>
             ))}
-          </dl>
+          </div>
+          {rentals.length >= LIST_LIMIT && (
+            <p className="notice">
+              {t(
+                `Đang hiện ${LIST_LIMIT} đơn mới nhất. Dùng ô tìm kiếm để xem đơn cũ hơn.`,
+                `Showing the latest ${LIST_LIMIT} requests. Use search to find older ones.`,
+              )}
+            </p>
+          )}
+          <div className="adm-message" aria-live="polite">
+            {saveResult?.ok && (
+              <p role="status">
+                {t(
+                  `Đã chuyển đơn của ${saveResult.name} sang “${statusLabel(saveResult.to)}”.`,
+                  `${saveResult.name}’s request is now “${statusLabel(saveResult.to)}”.`,
+                )}
+                <button
+                  disabled={savingId !== null}
+                  onClick={() => {
+                    const item = rentals.find((r) => r.id === saveResult.id);
+                    if (item) void saveStatus(item, saveResult.from);
+                  }}
+                >
+                  {t("Hoàn tác", "Undo")}
+                </button>
+              </p>
+            )}
+          </div>
           {loading && (
-            <p role="status">{t("Đang tải yêu cầu…", "Loading requests…")}</p>
+            <p role="status">{t("Đang tải đơn thuê…", "Loading requests…")}</p>
           )}
           {listError && (
             <div className="error">
               <p role="alert">
                 {t(
-                  "Không thể tải yêu cầu. Vui lòng thử lại.",
+                  "Không thể tải đơn thuê. Vui lòng thử lại.",
                   "Unable to load requests. Please try again.",
                 )}
               </p>
               <button
                 className="btn btn-outline"
-                onClick={() =>
-                  setApplied((current) => ({
-                    ...current,
-                    revision: current.revision + 1,
-                  }))
-                }
+                onClick={() => reload(applied.query)}
               >
                 {t("Thử lại", "Retry")}
               </button>
             </div>
           )}
-          {!loading && !listError && rentals.length === 0 && (
+          {!loading && !listError && visible.length === 0 && (
             <p className="empty-state">
-              {t(
-                "Không có yêu cầu phù hợp với bộ lọc.",
-                "No requests match these filters.",
-              )}
+              {applied.query
+                ? t(
+                    "Không tìm thấy đơn phù hợp.",
+                    "No matching requests found.",
+                  )
+                : filter
+                  ? t(
+                      "Không có đơn nào ở trạng thái này.",
+                      "No requests with this status.",
+                    )
+                  : t(
+                      "Chưa có đơn thuê nào. Đơn khách gửi trên trang web sẽ hiện ở đây.",
+                      "No requests yet. Enquiries sent from the website will appear here.",
+                    )}
             </p>
           )}
-          <div className="admin-grid">
-            {rentals.map((rental) => (
-              <article className="admin-card" key={rental.id}>
-                <h2>{rental.name}</h2>
-                <p className="admin-status">{statusLabel(rental.status)}</p>
-                <dl>
-                  <div>
-                    <dt>{t("Mã yêu cầu", "Request ID")}</dt>
-                    <dd>{rental.id}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Email", "Email")}</dt>
-                    <dd>{rental.email}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Điện thoại", "Phone")}</dt>
-                    <dd>{rental.phone}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Phiên bản xe", "Vehicle")}</dt>
-                    <dd>{rental.vehicleId}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Gói thuê", "Rental plan")}</dt>
-                    <dd>{planLabel(rental.rentalPlan)}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Ngày nhận", "Start date")}</dt>
-                    <dd>{rental.startDate}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Ngày trả", "End date")}</dt>
-                    <dd>{rental.endDate}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Điểm nhận xe", "Pickup")}</dt>
-                    <dd>{rental.pickup}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Ngôn ngữ khách hàng", "Customer language")}</dt>
-                    <dd>
-                      {rental.locale === "vi"
-                        ? t("Tiếng Việt", "Vietnamese")
-                        : t("Tiếng Anh", "English")}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t("Ngày gửi", "Submitted")}</dt>
-                    <dd>{rental.createdAt}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("Ghi chú", "Note")}</dt>
-                    <dd
-                      style={{
-                        whiteSpace: "pre-wrap",
-                        overflowWrap: "anywhere",
-                      }}
-                    >
-                      {rental.note || t("Không có ghi chú", "No note")}
-                    </dd>
-                  </div>
-                </dl>
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void saveStatus(rental);
-                  }}
+          <div className="adm-list">
+            {visible.map((rental) => {
+              const vehicle = vehicleInfo(rental.vehicleId);
+              const plan = rentalPlans.find((p) => p.id === rental.rentalPlan);
+              const whatsapp = whatsappNumber(rental.phone);
+              return (
+                <article
+                  className="adm-order"
+                  data-status={rental.status}
+                  key={rental.id}
                 >
-                  <label className="field">
-                    {t(
-                      `Cập nhật trạng thái cho ${rental.name}`,
-                      `Update status for ${rental.name}`,
+                  <header>
+                    <h2>{rental.name}</h2>
+                    <p>
+                      {t("Gửi lúc", "Sent")} {formatSubmitted(rental.createdAt)}
+                    </p>
+                  </header>
+                  <dl className="adm-facts">
+                    <div>
+                      <dt>{t("Xe", "Scooter")}</dt>
+                      <dd>
+                        {vehicle?.hex && (
+                          <i
+                            aria-hidden="true"
+                            style={{ background: vehicle.hex }}
+                          />
+                        )}
+                        {vehicle ? t(vehicle.vi, vehicle.en) : rental.vehicleId}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("Ngày thuê", "Rental dates")}</dt>
+                      <dd>
+                        {formatDay(rental.startDate)} –{" "}
+                        {formatDay(rental.endDate)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("Gói thuê", "Rental plan")}</dt>
+                      <dd>
+                        <span>
+                          {plan
+                            ? t(plan.vi, plan.en)
+                            : t("Chưa cung cấp", "Not provided")}
+                        </span>
+                        {plan && (
+                          <small>{formatRentalPrice(plan.price, locale)}</small>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("Nhận xe tại", "Pickup")}</dt>
+                      <dd>{pickupLabel(rental.pickup)}</dd>
+                    </div>
+                  </dl>
+                  {rental.note && (
+                    <div className="adm-note">
+                      <strong>{t("Khách ghi chú", "Customer note")}</strong>
+                      <p>{rental.note}</p>
+                    </div>
+                  )}
+                  <div className="adm-contact">
+                    <a
+                      className="btn btn-primary"
+                      href={`tel:${rental.phone.replace(/[^\d+]/g, "")}`}
+                    >
+                      <Phone size={17} aria-hidden="true" />
+                      <span className="sr-only">{t("Gọi", "Call")} </span>
+                      <span>{rental.phone}</span>
+                    </a>
+                    {whatsapp && (
+                      <a
+                        className="btn btn-outline"
+                        href={`https://wa.me/${whatsapp}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <MessageCircle size={17} aria-hidden="true" />
+                        WhatsApp
+                      </a>
                     )}
-                    <select
-                      value={drafts[rental.id] ?? rental.status}
-                      disabled={savingId !== null}
-                      onChange={(event) => {
-                        setDrafts((current) => ({
-                          ...current,
-                          [rental.id]: event.target.value as Status,
-                        }));
-                        setSaveResult(null);
-                      }}
-                    >
-                      {statuses.map((status) => (
-                        <option key={status} value={status}>
-                          {statusLabel(status)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="btn btn-primary"
-                    type="submit"
-                    disabled={
-                      savingId !== null ||
-                      (drafts[rental.id] ?? rental.status) === rental.status
-                    }
+                    {rental.email && (
+                      <a
+                        className="btn btn-outline"
+                        href={`mailto:${rental.email}`}
+                      >
+                        <Mail size={17} aria-hidden="true" />
+                        <span>{rental.email}</span>
+                      </a>
+                    )}
+                    <span>
+                      {rental.locale === "vi"
+                        ? t("Khách dùng tiếng Việt", "Speaks Vietnamese")
+                        : t("Khách dùng tiếng Anh", "Speaks English")}
+                    </span>
+                  </div>
+                  <div
+                    className="adm-status"
+                    role="group"
+                    aria-label={t(
+                      `Trạng thái đơn của ${rental.name}`,
+                      `Status for ${rental.name}`,
+                    )}
+                    aria-busy={savingId === rental.id}
                   >
-                    {savingId === rental.id
-                      ? t("Đang lưu…", "Saving…")
-                      : t("Lưu trạng thái", "Save status")}
-                  </button>
-                  {saveResult?.id === rental.id && (
-                    <p
-                      role={saveResult.ok ? "status" : "alert"}
-                      className={saveResult.ok ? "notice" : "error"}
-                    >
-                      {saveResult.ok
-                        ? t("Đã lưu trạng thái.", "Status saved.")
-                        : t(
-                            "Không thể lưu trạng thái. Vui lòng thử lại.",
-                            "Unable to save status. Please try again.",
-                          )}
+                    {statuses.map((status) => (
+                      <button
+                        key={status}
+                        data-status={status}
+                        aria-pressed={rental.status === status}
+                        disabled={savingId !== null}
+                        onClick={() => {
+                          if (status !== rental.status)
+                            void saveStatus(rental, status);
+                        }}
+                      >
+                        {statusLabel(status)}
+                      </button>
+                    ))}
+                  </div>
+                  {saveResult?.id === rental.id && !saveResult.ok && (
+                    <p role="alert" className="error">
+                      {t(
+                        "Chưa đổi được trạng thái. Vui lòng bấm lại.",
+                        "The status was not changed. Please try again.",
+                      )}
                     </p>
                   )}
-                </form>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         </>
       )}

@@ -18,6 +18,7 @@ export function RentalForm() {
     register,
     handleSubmit,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<RentalInput>({
     resolver: zodResolver(rentalSchema),
@@ -138,8 +139,7 @@ export function RentalForm() {
     }
   };
 
-  const whatsappUrl = React.useMemo(() => {
-    if (!submittedValues || !reference) return `https://wa.me/84797330518`;
+  const whatsappLink = (submittedValues: RentalInput) => {
     const plan = rentalPlans.find((p) => p.id === submittedValues.rentalPlan);
     const planText = plan
       ? `${locale === "vi" ? plan.vi : plan.en} (${formatRentalPrice(plan.price, locale)})`
@@ -164,7 +164,7 @@ export function RentalForm() {
         ? [
             `Xin chào MS TAM Rentals!`,
             `Tôi muốn gửi yêu cầu thuê xe:`,
-            `• Mã yêu cầu: ${reference}`,
+            reference ? `• Mã yêu cầu: ${reference}` : "",
             `• Khách hàng: ${submittedValues.name}`,
             `• Số điện thoại: ${submittedValues.phone}`,
             submittedValues.email ? `• Email: ${submittedValues.email}` : "",
@@ -179,7 +179,7 @@ export function RentalForm() {
         : [
             `Hello MS TAM Rentals!`,
             `I would like to request a scooter rental:`,
-            `• Reference: ${reference}`,
+            reference ? `• Reference: ${reference}` : "",
             `• Name: ${submittedValues.name}`,
             `• Phone: ${submittedValues.phone}`,
             submittedValues.email ? `• Email: ${submittedValues.email}` : "",
@@ -193,9 +193,9 @@ export function RentalForm() {
             .join("\n");
 
     return `https://wa.me/84797330518?text=${encodeURIComponent(message)}`;
-  }, [submittedValues, reference, locale]);
+  };
 
-  if (reference)
+  if (reference && submittedValues)
     return (
       <section className="form-success" role="status">
         <h2>
@@ -221,7 +221,7 @@ export function RentalForm() {
             className="btn"
             style={{
               backgroundColor: "#25D366",
-              color: "#ffffff",
+              color: "#062b16",
               border: "none",
               display: "inline-flex",
               alignItems: "center",
@@ -233,7 +233,7 @@ export function RentalForm() {
               textDecoration: "none",
               boxShadow: "0 4px 14px rgba(37, 211, 102, 0.4)",
             }}
-            href={whatsappUrl}
+            href={whatsappLink(submittedValues)}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -406,12 +406,26 @@ export function RentalForm() {
         </div>
       </fieldset>
       {failed && (
-        <p role="alert">
-          {t(
-            "Chưa thể lưu yêu cầu. Vui lòng thử lại; nếu lỗi tiếp tục, liên hệ với chúng tôi.",
-            "Your enquiry could not be saved. Please retry; if the problem continues, contact us.",
-          )}
-        </p>
+        <div className="rental-not-saved">
+          <p role="alert">
+            {t(
+              "Chưa lưu được yêu cầu, nên chúng tôi chưa nhận được đơn của bạn. Hãy thử lại hoặc gửi đơn qua WhatsApp.",
+              "Your enquiry could not be saved, so we have not received it. Please retry or send it on WhatsApp.",
+            )}
+          </p>
+          <a
+            className="btn btn-outline"
+            href={whatsappLink(getValues())}
+            onClick={(event) => {
+              // Include anything edited since the failed attempt.
+              event.currentTarget.href = whatsappLink(getValues());
+            }}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("Gửi đơn qua WhatsApp", "Send it on WhatsApp")}
+          </a>
+        </div>
       )}
       <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
         {isSubmitting

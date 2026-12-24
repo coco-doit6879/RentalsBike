@@ -1,6 +1,7 @@
 // Cloudflare Pages Function: handles /api/rentals
 // When deployed on Cloudflare Pages, this function receives customer submissions,
-// generates a reference ID, and optionally forwards to Google Sheets.
+// and saves them to Google Sheets through GOOGLE_SHEET_WEBHOOK (docs/GOOGLE-SHEET.md).
+// The sheet is the only storage here, so 201 is returned only once it accepted the row.
 
 interface Env {
   GOOGLE_SHEET_WEBHOOK?: string;
@@ -37,6 +38,45 @@ const vehicleLabels: Record<string, string> = {
   blue: "Evo Lite · Xanh năng động",
 };
 
+/**
+ * Apps Script answers 200 even when the script throws or asks for sign-in, but
+ * those answers are HTML pages. A script may also report its own failure as JSON.
+ */
+async function sheetAccepted(response: Response): Promise<boolean> {
+  if (!response.ok) return false;
+  const body = (await response.text()).trim();
+  if (
+    response.headers.get("content-type")?.includes("text/html") ||
+    body.startsWith("<")
+  )
+    return false;
+  try {
+    const result = JSON.parse(body);
+    if (!result || typeof result !== "object") return result !== false;
+    const outcome = String(result.status ?? result.result ?? "").toLowerCase();
+    return (
+      result.ok !== false &&
+      result.success !== false &&
+      !result.error &&
+      !["error", "fail", "failed"].includes(outcome)
+    );
+  } catch {
+    return true; // Plain-text acknowledgement such as "Success".
+  }
+}
+
+function notSaved(reason: string) {
+  // Never log the enquiry itself or the webhook URL.
+  console.error("Rental enquiry not saved:", reason);
+  return Response.json(
+    {
+      error: "Chưa lưu được yêu cầu. Vui lòng thử lại.",
+      code: "NOT_SAVED",
+    },
+    { status: 503 },
+  );
+}
+
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const raw = (await context.request.json()) as Record<string, unknown>;
@@ -70,29 +110,33 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const pickupText = pickupLabels[pickup] || pickup;
     const vehicleText = vehicleLabels[vehicleId] || vehicleId;
 
-    // Send to Google Sheet Webhook if configured
-    if (context.env.GOOGLE_SHEET_WEBHOOK) {
-      try {
-        await fetch(context.env.GOOGLE_SHEET_WEBHOOK, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            refId,
-            name,
-            phone,
-            email,
-            vehicle: vehicleText,
-            plan: planText,
-            pickup: pickupText,
-            startDate,
-            endDate,
-            note,
-            submittedAt: new Date().toISOString(),
-          }),
-        });
-      } catch (err) {
-        console.error("Google Sheet webhook error:", err);
-      }
+    if (!context.env.GOOGLE_SHEET_WEBHOOK)
+      return notSaved("GOOGLE_SHEET_WEBHOOK is not configured");
+    try {
+      const response = await fetch(context.env.GOOGLE_SHEET_WEBHOOK, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          refId,
+          name,
+          phone,
+          email,
+          vehicle: vehicleText,
+          plan: planText,
+          pickup: pickupText,
+          startDate,
+          endDate,
+          note,
+          submittedAt: new Date().toISOString(),
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!(await sheetAccepted(response)))
+        return notSaved(`the webhook rejected it (HTTP ${response.status})`);
+    } catch (err) {
+      return notSaved(
+        `the webhook could not be reached (${err instanceof Error ? err.name : "unknown"})`,
+      );
     }
 
     return Response.json({ id: refId, status: "new" }, { status: 201 });

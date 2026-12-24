@@ -5,6 +5,8 @@ import './rental.css';
 import './typography.css';
 import './hero-product.css';
 import './brand.css';
+import './customer-proof.css';
+import './admin.css';
 import {Header,Footer,CookieBanner,BackToTop,WhatsAppButton} from '@/components/shell';
 import {LanguageProvider,SkipLink} from '@/components/language';
 import {siteUrl} from '@/lib/seo';

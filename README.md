@@ -23,6 +23,10 @@ Tự nhập và xác nhận mật khẩu trong terminal được che ký tự (1
 
 Yêu cầu được lưu tại `private-data/rentals.sqlite` (hoặc `RENTAL_DB_PATH`), không trong browser localStorage. SQLite cần private persistent disk; không dùng filesystem ephemeral của serverless cho dữ liệu thật. `.env.local` và `private-data/` đã ignore. Khi chưa cấu hình admin, API quản trị đóng và không có public list dữ liệu khách.
 
+## Nhận đơn trên Cloudflare Pages
+
+Bản Cloudflare là bản tĩnh: `/admin` và SQLite không hoạt động ở đó. Đơn được `functions/api/rentals.ts` lưu vào Google Sheet, **bắt buộc** có biến `GOOGLE_SHEET_WEBHOOK`; thiếu biến hoặc Sheet lỗi thì khách thấy báo chưa lưu được và có nút gửi qua WhatsApp. Cách cài: [docs/GOOGLE-SHEET.md](docs/GOOGLE-SHEET.md).
+
 ## Trang chính
 
 `/`, `/models`, `/models/evo-lite`, `/pricing`, `/rent`, `/how-it-works`, `/locations`, `/about`, `/privacy`, `/terms`, `/admin`.

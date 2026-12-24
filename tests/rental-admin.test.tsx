@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RentalAdmin } from "@/components/rental-admin";
 
@@ -85,11 +85,16 @@ it("loads a protected card list and renders customer notes only as safe text", a
     "/api/admin/rentals?q=&status=",
     expect.objectContaining({ credentials: "same-origin" }),
   );
-  expect(
-    screen.getByText(
-      "Counts reflect only the latest returned results, not all stored requests.",
-    ),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Evo Lite ivory")).toBeInTheDocument();
+  expect(screen.getByText("20/10/2026 – 22/10/2026")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Call/ })).toHaveAttribute(
+    "href",
+    "tel:+84000111222",
+  );
+  expect(screen.getByRole("link", { name: "WhatsApp" })).toHaveAttribute(
+    "href",
+    "https://wa.me/84000111222",
+  );
   expect(screen.getByText(rental.email)).toBeInTheDocument();
   expect(screen.getByText(rental.note)).toBeInTheDocument();
   expect(container.querySelector("img")).toBeNull();
@@ -110,18 +115,23 @@ it.each([
   expect(await screen.findByText(label)).toBeInTheDocument();
 });
 
-it("saves a selected status through the protected PATCH transport", async () => {
+const statusButton = (name: string) =>
+  within(
+    screen.getByRole("group", { name: "Status for Test Customer" }),
+  ).getByRole("button", { name });
+
+it("saves a status in one click and can undo it", async () => {
   transport
     .mockResolvedValueOnce(response({ authenticated: true }))
     .mockResolvedValueOnce(response({ rentals: [rental] }))
+    .mockResolvedValueOnce(response({ ok: true }))
     .mockResolvedValueOnce(response({ ok: true }));
   render(<RentalAdmin />);
-  const select = await screen.findByLabelText(
-    "Update status for Test Customer",
-  );
-  fireEvent.change(select, { target: { value: "confirmed" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save status" }));
-  expect(await screen.findByText("Status saved.")).toBeInTheDocument();
+  await screen.findByText(rental.email);
+  fireEvent.click(statusButton("New"));
+  expect(transport).toHaveBeenCalledTimes(2);
+  fireEvent.click(statusButton("Confirmed"));
+  expect(await screen.findByText(/is now “Confirmed”/)).toBeInTheDocument();
   expect(transport).toHaveBeenNthCalledWith(
     3,
     "/api/admin/rentals/request-1",
@@ -131,7 +141,14 @@ it("saves a selected status through the protected PATCH transport", async () => 
       body: JSON.stringify({ status: "confirmed" }),
     }),
   );
-  expect(screen.getByRole("button", { name: "Save status" })).toBeDisabled();
+  expect(statusButton("Confirmed")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText(/is now “New”/)).toBeInTheDocument();
+  expect(transport).toHaveBeenNthCalledWith(
+    4,
+    "/api/admin/rentals/request-1",
+    expect.objectContaining({ body: JSON.stringify({ status: "new" }) }),
+  );
 });
 
 it("clears customer data immediately on logout, even before the server responds", async () => {
@@ -159,30 +176,35 @@ it("clears customer data immediately on logout, even before the server responds"
   expect(await screen.findByLabelText("Admin password")).toBeInTheDocument();
 });
 
-it("submits search and status filters and reports an empty returned subset", async () => {
+it("searches on the server and filters status tabs locally with counts", async () => {
   transport
     .mockResolvedValueOnce(response({ authenticated: true }))
     .mockResolvedValueOnce(response({ rentals: [rental] }))
-    .mockResolvedValueOnce(response({ rentals: [] }));
+    .mockResolvedValueOnce(response({ rentals: [] }))
+    .mockResolvedValueOnce(response({ rentals: [rental] }));
   render(<RentalAdmin />);
   await screen.findByText(rental.email);
-  fireEvent.change(screen.getByLabelText("Search requests"), {
+  fireEvent.click(screen.getByRole("button", { name: "Cancelled 0" }));
+  expect(
+    screen.getByText("No requests with this status."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "New 1" }));
+  expect(screen.getByText(rental.email)).toBeInTheDocument();
+  expect(transport).toHaveBeenCalledTimes(2);
+  fireEvent.change(screen.getByLabelText("Find a customer"), {
     target: { value: "not found" },
   });
-  fireEvent.change(screen.getByLabelText("Filter by status"), {
-    target: { value: "cancelled" },
-  });
-  expect(transport).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(
-    await screen.findByText("No requests match these filters."),
+    await screen.findByText("No matching requests found."),
   ).toBeInTheDocument();
-  expect(screen.queryByText(rental.email)).not.toBeInTheDocument();
   expect(transport).toHaveBeenNthCalledWith(
     3,
-    "/api/admin/rentals?q=not+found&status=cancelled",
+    "/api/admin/rentals?q=not+found&status=",
     expect.objectContaining({ credentials: "same-origin" }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Show all requests" }));
+  expect(await screen.findByText(rental.email)).toBeInTheDocument();
 });
 
 it.each(["list", "save"])(
@@ -195,11 +217,7 @@ it.each(["list", "save"])(
     render(<RentalAdmin />);
     await screen.findByText(rental.email);
     if (operation === "save") {
-      fireEvent.change(
-        screen.getByLabelText("Update status for Test Customer"),
-        { target: { value: "contacted" } },
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Save status" }));
+      fireEvent.click(statusButton("Contacted"));
     } else {
       fireEvent.click(screen.getByRole("button", { name: "Search" }));
     }
@@ -229,7 +247,7 @@ it("shows loading then a retryable list error rather than a false empty result",
     "Unable to load requests. Please try again.",
   );
   expect(
-    screen.queryByText("No requests match these filters."),
+    screen.queryByText(/No requests yet/),
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText(rental.email)).toBeInTheDocument();
@@ -297,17 +315,14 @@ it("keeps the old status after a failed save and allows retry", async () => {
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce(response({ ok: true }));
   render(<RentalAdmin />);
-  fireEvent.change(
-    await screen.findByLabelText("Update status for Test Customer"),
-    { target: { value: "contacted" } },
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Save status" }));
+  await screen.findByText(rental.email);
+  fireEvent.click(statusButton("Contacted"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Unable to save status. Please try again.",
+    "The status was not changed. Please try again.",
   );
-  expect(screen.getByRole("button", { name: "Save status" })).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "Save status" }));
-  expect(await screen.findByText("Status saved.")).toBeInTheDocument();
+  expect(statusButton("New")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(statusButton("Contacted"));
+  expect(await screen.findByText(/is now “Contacted”/)).toBeInTheDocument();
 });
 
 it("keeps private data cleared when logout fails and offers a server logout retry", async () => {

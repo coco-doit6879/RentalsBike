@@ -139,6 +139,15 @@ it("keeps an enquiry editable after a transport failure and retries with a loadi
   fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
   const retry = await screen.findByRole("button", { name: "Retry enquiry" });
   expect(screen.getByLabelText("Full name")).toHaveValue("Alex Nguyen");
+  expect(screen.getByRole("alert")).toHaveTextContent("have not received it");
+  expect(screen.queryByText(/has been saved/)).not.toBeInTheDocument();
+  const fallback = decodeURIComponent(
+    screen
+      .getByRole("link", { name: "Send it on WhatsApp" })
+      .getAttribute("href")!,
+  );
+  expect(fallback).toContain("Alex Nguyen");
+  expect(fallback).not.toContain("Reference");
   fireEvent.click(retry);
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled(),

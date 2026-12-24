@@ -20,6 +20,7 @@ import { ImageSlot, SectionHeading, Arrow, Reveal } from "./primitives";
 import { RentalCatalog } from "./rental-catalog";
 import { RentalPricing } from "./rental-pricing";
 import { ScooterVideo } from "./scooter-video";
+import { CustomerProof } from "./customer-proof";
 import { rentalSteps } from "@/data/rental-content";
 import { ForeignRenterNotice } from "./brand";
 const slides = [
@@ -201,6 +202,7 @@ export function RentalHome() {
           <RentalCatalog />
         </div>
       </section>
+      <CustomerProof />
       <section className="section">
         <div className="container">
           <ScooterVideo color="white" />
